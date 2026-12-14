@@ -22,7 +22,7 @@ pipeline {
                 dir('support_agent') {   // là où se trouve manage.py et requirements.txt
                     sh '''
                         python3 -m venv .venv
-                        . .venv/bin/activate
+                        .venv/bin/activate
                         pip install -r requirements.txt
                         export DJANGO_SETTINGS_MODULE=support_agent.settings
                         export SECRET_KEY=ci-secret-key
