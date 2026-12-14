@@ -21,9 +21,11 @@ pipeline {
             steps {
                 dir('support_agent') {   // là où se trouve manage.py et requirements.txt
                     sh '''
+                        python3 --version
                         python3 -m venv .venv
                         . .venv/bin/activate
-                        pip install -r requirements.txt
+                        pip install --upgrade pip
+                        pip install --default-timeout=120 --retries 10 --resume-retries 10 -r requirements.txt
                         export DJANGO_SETTINGS_MODULE=support_agent.settings
                         export SECRET_KEY=ci-secret-key
                         export DEBUG=False
