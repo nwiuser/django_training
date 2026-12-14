@@ -1,0 +1,71 @@
+pipeline {
+    agent any
+
+    environment {
+        AWS_ENDPOINT_URL = 'http://localhost:4566/'
+        AWS_DEFAULT_REGION = 'us-east-1'
+        AWS_ACCESS_KEY_ID = 'test'
+        AWS_SECRET_ACCESS_KEY = 'test'
+        IMAGE_NAME = 'floci'
+        S3_BUCKET = 'support-agent-artifacts'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Test Django API & Agent') {
+            steps {
+                sh '''
+                    python3 -m venv .venv || true
+                    . .venv/bin/activate
+                    pip install -q -r requirements.txt
+                    DJANGO_SETTINGS_MODULE=support_agent.settings \
+                    SECRET_KEY=ci-secret-key \
+                    DEBUG=False \
+                    python manage.py check
+                    DJANGO_SETTINGS_MODULE=support_agent.settings \
+                    SECRET_KEY=ci-secret-key \
+                    DEBUG=False \
+                    python manage.py test support -v 2
+                '''
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                sh """
+                    docker build -t ${IMAGE_NAME}:${BUILD_NUMBER} -t ${IMAGE_NAME}:latest .
+                """
+            }
+        }
+
+        stage('Publish Artifact to Floci S3') {
+            steps {
+                sh """
+                    aws --endpoint-url=${AWS_ENDPOINT_URL} s3 mb s3://${S3_BUCKET} || true
+                    docker save ${IMAGE_NAME}:${BUILD_NUMBER} | gzip > /tmp/${IMAGE_NAME}-${BUILD_NUMBER}.tar.gz
+                    aws --endpoint-url=${AWS_ENDPOINT_URL} s3 cp /tmp/${IMAGE_NAME}-${BUILD_NUMBER}.tar.gz s3://${S3_BUCKET}/
+                """
+            }
+        }
+
+        stage('Deploy to Floci / EC2 Target') {
+            steps {
+                sh """
+                    echo "Déploiement de ${IMAGE_NAME}:${BUILD_NUMBER} vers la cible EC2..."
+                    # Étape 2 : rechargement / redémarrage du service applicatif cible
+                """
+            }
+        }
+    }
+
+    post {
+        always {
+            sh "rm -f /tmp/${IMAGE_NAME}-${BUILD_NUMBER}.tar.gz || true"
+        }
+    }
+}
