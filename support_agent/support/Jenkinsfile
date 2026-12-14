@@ -23,6 +23,7 @@ pipeline {
                     sh '''
                         python3 -m venv .venv
                         . .venv/bin/activate
+                        pip install -r requirements.txt
                         export DJANGO_SETTINGS_MODULE=support_agent.settings
                         export SECRET_KEY=ci-secret-key
                         export DEBUG=False
