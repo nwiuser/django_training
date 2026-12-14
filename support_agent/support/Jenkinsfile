@@ -2,12 +2,13 @@ pipeline {
     agent any
 
     environment {
-        AWS_ENDPOINT_URL = 'http://localhost:4566/'
+        // Utilise host.docker.internal si Jenkins est dans Docker, sinon localhost si Jenkins est installé en dur sur Windows
+        AWS_ENDPOINT_URL = 'http://host.docker.internal:4566'
         AWS_DEFAULT_REGION = 'us-east-1'
         AWS_ACCESS_KEY_ID = 'test'
         AWS_SECRET_ACCESS_KEY = 'test'
-        IMAGE_NAME = 'floci'
-        S3_BUCKET = 'support-agent-artifacts'
+        IMAGE_NAME = 'support-triage-agent'
+        S3_BUCKET = 'demo'
     }
 
     stages {
@@ -19,13 +20,12 @@ pipeline {
 
         stage('Test Django API & Agent') {
             steps {
-                dir('support_agent') {   // là où se trouve manage.py et requirements.txt
+                dir('support_agent') {
                     sh '''
-                        python3 --version
                         python3 -m venv .venv
                         . .venv/bin/activate
                         pip install --upgrade pip
-                        pip install --default-timeout=120 --retries 10 --resume-retries 10 -r requirements.txt
+                        pip install --default-timeout=120 --retries 10 -r requirements.txt
                         export DJANGO_SETTINGS_MODULE=support_agent.settings
                         export SECRET_KEY=ci-secret-key
                         export DEBUG=False
@@ -36,20 +36,28 @@ pipeline {
             }
         }
 
-        // stage('Build Docker Image') {
-        //     steps {
-        //         sh """
-        //             docker build -t ${IMAGE_NAME}:${BUILD_NUMBER} -t ${IMAGE_NAME}:latest .
-        //         """
-        //     }
-        // }
+        stage('Build Docker Image') {
+            steps {
+                dir('support_agent') {
+                    sh """
+                        docker build -t ${IMAGE_NAME}:${BUILD_NUMBER} -t ${IMAGE_NAME}:latest .
+                    """
+                }
+            }
+        }
 
         stage('Publish Artifact to Floci S3') {
             steps {
                 sh """
+                    # Crée le bucket 'demo' dans Floci s'il n'existe pas
                     aws --endpoint-url=${AWS_ENDPOINT_URL} s3 mb s3://${S3_BUCKET} || true
+                    
+                    # Compresse l'image Docker et l'envoie sur S3 (Floci)
                     docker save ${IMAGE_NAME}:${BUILD_NUMBER} | gzip > /tmp/${IMAGE_NAME}-${BUILD_NUMBER}.tar.gz
                     aws --endpoint-url=${AWS_ENDPOINT_URL} s3 cp /tmp/${IMAGE_NAME}-${BUILD_NUMBER}.tar.gz s3://${S3_BUCKET}/
+                    
+                    # Vérifie que le fichier est bien présent sur Floci
+                    aws --endpoint-url=${AWS_ENDPOINT_URL} s3 ls s3://${S3_BUCKET}/
                 """
             }
         }
@@ -57,8 +65,26 @@ pipeline {
         stage('Deploy to Floci / EC2 Target') {
             steps {
                 sh """
-                    echo "Déploiement de ${IMAGE_NAME}:${BUILD_NUMBER} vers la cible EC2..."
-                    # Étape 2 : rechargement / redémarrage du service applicatif cible
+                    echo "Déploiement de ${IMAGE_NAME}:${BUILD_NUMBER} vers le conteneur EC2 simulé..."
+                    
+                    # 1. Enregistrement de la metadata dans Floci EC2 (simulation de provisionnement/tag)
+                    aws --endpoint-url=${AWS_ENDPOINT_URL} ec2 describe-instances || true
+
+                    # 2. Arrêt de l'ancienne version de l'application si elle tourne
+                    docker rm -f ec2-support-app || true
+
+                    # 3. Lancement de la nouvelle version (simule le serveur EC2 exposé sur le port 8000)
+                    docker run -d \
+                        --name ec2-support-app \
+                        -p 8000:8000 \
+                        -e DEBUG=False \
+                        -e SECRET_KEY='prod-floci-secret-key' \
+                        -e ALLOWED_HOSTS='*' \
+                        -e AWS_ENDPOINT_URL=${AWS_ENDPOINT_URL} \
+                        -e AWS_DEFAULT_REGION=${AWS_DEFAULT_REGION} \
+                        -e AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID} \
+                        -e AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY} \
+                        ${IMAGE_NAME}:${BUILD_NUMBER}
                 """
             }
         }
