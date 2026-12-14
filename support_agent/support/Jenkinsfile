@@ -19,28 +19,28 @@ pipeline {
 
         stage('Test Django API & Agent') {
             steps {
-                sh '''
-                    python3 -m venv .venv || true
-                    venv/bin/activate
-                    DJANGO_SETTINGS_MODULE=support_agent.settings \
-                    SECRET_KEY=ci-secret-key \
-                    DEBUG=False \
-                    python manage.py check
-                    DJANGO_SETTINGS_MODULE=support_agent.settings \
-                    SECRET_KEY=ci-secret-key \
-                    DEBUG=False \
-                    python manage.py test support -v 2
-                '''
+                dir('support_agent') {   // là où se trouve manage.py et requirements.txt
+                    sh '''
+                        python3 -m venv .venv
+                        . .venv/bin/activate
+                        pip install -r requirements.txt
+                        export DJANGO_SETTINGS_MODULE=support_agent.settings
+                        export SECRET_KEY=ci-secret-key
+                        export DEBUG=False
+                        python manage.py check
+                        python manage.py test support -v 2
+                    '''
+                }
             }
         }
 
-        stage('Build Docker Image') {
-            steps {
-                sh """
-                    docker build -t ${IMAGE_NAME}:${BUILD_NUMBER} -t ${IMAGE_NAME}:latest .
-                """
-            }
-        }
+        // stage('Build Docker Image') {
+        //     steps {
+        //         sh """
+        //             docker build -t ${IMAGE_NAME}:${BUILD_NUMBER} -t ${IMAGE_NAME}:latest .
+        //         """
+        //     }
+        // }
 
         stage('Publish Artifact to Floci S3') {
             steps {
